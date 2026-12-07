@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moav_deploy/security/secure_cred_store.dart';
@@ -46,6 +47,21 @@ void main() {
     expect(storage.data.keys, [SecureCredStore.decoyKey]);
     expect((await store.readDecoy())?['enabled'], true);
     expect(await store.readSecret('s1'), isNull);
+  });
+
+  test('iOS has no disguise: wipeAll keeps nothing, a stale config included',
+      () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final storage = _FakeStorage();
+    final store = SecureCredStore(storage);
+    // Left behind by an older iOS build that still had disguise mode.
+    await store.writeDecoy({'enabled': true, 'pinHash': 'h', 'salt': 's'});
+    await store.writeSecret('s1', 'PRIVATE');
+
+    expect(await store.wipeAll(), 2);
+    expect(storage.data, isEmpty);
+    expect(await store.readDecoy(), isNull);
   });
 
   test('wipeAll without a disguise config empties the store', () async {

@@ -6,6 +6,7 @@ import 'features/welcome/welcome_dialog.dart';
 import 'security/app_lock.dart';
 import 'security/decoy/decoy_gate.dart';
 import 'security/decoy/decoy_provider.dart';
+import 'security/decoy/decoy_support.dart';
 import 'security/onboarding.dart';
 import 'theme/moav_theme.dart';
 
@@ -19,7 +20,8 @@ class MoavDeployApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     const home = ServersHomeScreen();
     final theme = moavDarkTheme();
-    final disguised = ref.watch(decoyProvider.select((c) => c.enabled));
+    final disguised = disguiseSupported &&
+        ref.watch(decoyProvider.select((c) => c.enabled));
     final app = MaterialApp(
       // Also the task-switcher label on Android: never MoaV while disguised.
       title: disguised ? 'Notes' : 'MoaV Deploy',
@@ -36,6 +38,8 @@ class MoavDeployApp extends ConsumerWidget {
             )
           : home,
     );
-    return DecoyGate(child: app);
+    // No gate at all where disguise does not exist (iOS): the app is the
+    // root and the Notes decoy is never built.
+    return disguiseSupported ? DecoyGate(child: app) : app;
   }
 }

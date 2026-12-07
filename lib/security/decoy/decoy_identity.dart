@@ -14,7 +14,7 @@ class DecoyCapabilities {
     switchIcon: false,
   );
 
-  /// Android: the launcher label becomes "Notes". iOS cannot do this.
+  /// Android: the launcher label becomes "Notes".
   final bool renameLauncher;
 
   /// The launcher icon becomes the Notes icon.
@@ -23,9 +23,9 @@ class DecoyCapabilities {
 
 /// Switches the launcher identity (name and icon) on the native side.
 ///
-/// Android flips the two predeclared `activity-alias` components; iOS sets
-/// the alternate app icon. See `docs/DISGUISE.md` for what each platform
-/// can and cannot hide.
+/// Android flips the two predeclared `activity-alias` components. The iOS
+/// build has no disguise mode and no native side for this at all (see
+/// `disguiseSupported`). See `docs/DISGUISE.md`.
 abstract class DecoyIdentity {
   Future<DecoyCapabilities> capabilities();
 
@@ -36,14 +36,13 @@ abstract class DecoyIdentity {
   Future<void> apply({required bool notes});
 
   /// Finishes the current task so the next launch uses the new identity.
-  /// Returns false where the platform offers no such thing (iOS).
+  /// Returns false where the platform offers no such thing.
   Future<bool> closeApp();
 
-  /// The platform implementation, or a no-op off Android and iOS.
+  /// The Android implementation, or a no-op everywhere else. iOS is a
+  /// no-op on purpose: its build registers no such channel.
   static DecoyIdentity forPlatform() => switch (defaultTargetPlatform) {
-        TargetPlatform.android ||
-        TargetPlatform.iOS =>
-          const MethodChannelDecoyIdentity(),
+        TargetPlatform.android => const MethodChannelDecoyIdentity(),
         _ => const UnsupportedDecoyIdentity(),
       };
 }
@@ -75,8 +74,8 @@ class MethodChannelDecoyIdentity implements DecoyIdentity {
       await channel.invokeMethod<bool>('closeApp') ?? false;
 }
 
-/// Desktop, web and tests: the in-app decoy still works, the launcher
-/// identity does not change.
+/// iOS, desktop, web and tests: the launcher identity never changes. (On
+/// iOS disguise mode is off altogether, see `disguiseSupported`.)
 class UnsupportedDecoyIdentity implements DecoyIdentity {
   const UnsupportedDecoyIdentity();
 

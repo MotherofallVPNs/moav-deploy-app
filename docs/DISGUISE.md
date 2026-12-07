@@ -6,13 +6,16 @@ document is the threat model, the platform behaviour and the limitations.
 Read it before changing anything under `lib/security/decoy/`,
 `lib/features/notes/` or the native launcher pieces.
 
+**Android only.** The iOS build does not include disguise mode: see
+[iOS: not available](#ios-not-available).
+
 ## What the user gets
 
 1. **Turn on** from the home menu: Disguise mode. The user picks a
    passcode (4 to 12 digits, this phone only) and one of two secret
    gestures. There is no recovery for a forgotten passcode.
 2. **Launcher identity** becomes "Notes" with an original notes icon
-   (Android: name and icon; iOS: icon only, see limitations).
+   (name and icon).
 3. **Front screen** is a small, genuinely working notes app: write, list,
    edit, swipe to delete. Notes are stored in a plain JSON file under the
    app support directory, never in the secure store.
@@ -44,8 +47,7 @@ another one.
 
 - Stored as PBKDF2-HMAC-SHA256 (100 000 iterations, 16-byte random salt),
   base64, inside the secure store entry `moav.decoy.v1` (Android Keystore
-  wrapped / iOS Keychain, no iCloud sync). The passcode itself is never
-  written anywhere.
+  wrapped). The passcode itself is never written anywhere.
 - Five free attempts, then a wait of 30 s that doubles with every further
   failure, capped at one hour. The counter and the deadline are persisted,
   so killing the app does not reset them. The sheet says "Incorrect
@@ -84,29 +86,46 @@ After switching, the running task still carries the old identity in the
 recent-apps list until it is finished. The settings screen offers
 "Close app" (`finishAndRemoveTask`) for that.
 
-### iOS: alternate icon only
+### iOS: not available
 
-`AppDelegate.swift` sets the alternate app icon `NotesIcon`
-(`UIApplication.setAlternateIconName`). iOS does **not** allow an app to
-change its display name or its launch screen at runtime, so on iOS:
+The iOS build ships **without** disguise mode. It was removed to comply
+with App Store Review Guideline 5.6 (see `docs/appstore/`). On iOS there is:
 
-- the label under the icon stays "MoaV Deploy";
-- the launch screen (storyboard) still shows the MoaV lockup for a moment;
-- Settings and the App Store list MoaV Deploy;
-- iOS shows a system alert when the icon changes.
+- no "Disguise mode" entry in the home menu;
+- no Notes front screen, no gesture and no passcode sheet;
+- no alternate app icon: `AppIcon` is the only icon set in the asset
+  catalog and no `CFBundleAlternateIcons` is generated;
+- no native channel: `AppDelegate.swift` registers nothing for
+  `org.motherofallvpns.moavdeploy/decoy` and never calls
+  `setAlternateIconName`.
 
-The settings screen and the confirmation dialog say this plainly. iOS
-disguise is "a different icon plus a Notes front screen", not parity with
-Android.
+The single switch is `disguiseSupported` in
+`lib/security/decoy/decoy_support.dart` (false on iOS). The home menu, the
+app root (`DecoyGate` is not built), `main.dart`, the app lock prompt, the
+provider (`loadDecoyConfig`, `DecoyNotifier.build`, `enable`) and
+`SecureCredStore.wipeAll` consult it. In release builds it is a
+compile-time constant, so the Dart code behind it (the Notes app, the
+passcode sheet, the settings screen, the provider) is not compiled into
+the iOS binary. `test/security/decoy/decoy_ios_removed_test.dart` and the
+iOS group of `test/platform/decoy_identity_assets_test.dart` keep it that
+way.
+
+A device that turned disguise on with an older iOS build: the stored
+config (`moav.decoy.v1`) is never read, the app starts as MoaV Deploy
+behind its normal lock, and the emergency wipe removes the leftover entry
+with everything else. The alternate icon is no longer in the bundle, so
+iOS is expected to fall back to the primary MoaV icon (not yet confirmed on
+a device that had the Notes icon set). Decoy notes typed earlier stay in
+`<app support>/notes.json`; nothing reads them.
 
 ## What disguise cannot hide
 
-- **Settings > Apps** (Android) and **Settings** (iOS) list the application
-  label "MoaV Deploy" and the package id `org.motherofallvpns.moavdeploy`.
-  The application label cannot change at runtime on either platform.
+- **Settings > Apps** lists the application label "MoaV Deploy" and the
+  package id `org.motherofallvpns.moavdeploy`. The application label cannot
+  change at runtime.
 - The **store listing** the app was installed from.
-- The **APK / IPA itself**: both launcher identities are predeclared and
-  visible to anyone who inspects the package.
+- The **APK itself**: both launcher identities are predeclared and visible
+  to anyone who inspects the package.
 - Anyone who **knows the gesture** can reach the passcode sheet; the
   passcode and its rate limit are the actual barrier.
 
@@ -116,7 +135,7 @@ Android.
 | --- | --- |
 | Shoulder surfing | Passcode field is obscured; failures give one generic message. |
 | Coercion to open the app | Opening shows Notes with real notes in it. The wipe is reachable without biometrics after the secret step. |
-| Device seizure, launcher search | Android: only "Notes" is a launcher entry. iOS: icon only (see above). |
+| Device seizure, launcher search | Only "Notes" is a launcher entry. |
 | Recent-apps preview | Task label is Notes; while the real app is revealed the inactive state paints a plain paper cover (`DecoyCover`) and the real UI is offstage. Returning from background always lands on Notes. |
 | Notifications | The app sends none. |
 | Accessibility | The decoy title's only semantic label is "Notes"; the real app is offstage (excluded from semantics) while covered. |
@@ -128,6 +147,8 @@ Android.
 
 ## Files
 
+- `lib/security/decoy/decoy_support.dart`: `disguiseSupported`, the one
+  platform switch (false on iOS).
 - `lib/security/decoy/decoy_config.dart`: persisted config and gestures.
 - `lib/security/decoy/decoy_pin.dart`: hashing, verification, lockout policy.
 - `lib/security/decoy/decoy_identity.dart`: platform channel
@@ -137,16 +158,13 @@ Android.
 - `lib/features/notes/`: the decoy notes app and its file store.
 - `lib/features/disguise/disguise_screen.dart`: the settings screen.
 - `android/.../DecoyChannel.kt`, `DecoyActivity.kt`, `AndroidManifest.xml`.
-- `ios/Runner/AppDelegate.swift`, `Assets.xcassets/NotesIcon.appiconset`.
-- `tool/notes_icons.py`: regenerates every Notes icon bitmap.
+- `tool/notes_icons.py`: regenerates every Notes icon bitmap (Android
+  only; nothing is written under `ios/`).
 
 ## Still to do
 
 - On-device verification of the alias swap across launchers (Pixel,
   Samsung One UI), after an app update and after a reboot.
-- iOS: consider a neutral launch screen so a disguised launch never flashes
-  the MoaV lockup. This changes the branded splash for everyone, so it is a
-  product decision.
 - Android: a one-time cosmetic effect on update from a version without the
   aliases: home-screen shortcuts that pointed at `.MainActivity` are
   replaced by the `.MoavLauncher` entry.

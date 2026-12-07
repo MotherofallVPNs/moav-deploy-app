@@ -6,6 +6,7 @@ import '../secure_cred_store.dart';
 import 'decoy_config.dart';
 import 'decoy_identity.dart';
 import 'decoy_pin.dart';
+import 'decoy_support.dart';
 
 /// The config read before the first frame (see `main.dart`), so the very
 /// first build already knows whether to show Notes or MoaV Deploy. Tests
@@ -20,8 +21,11 @@ final decoyPinIterationsProvider =
 final decoyClockProvider = Provider<DateTime Function()>((_) => DateTime.now);
 
 /// Reads the persisted disguise config. Never throws: a store failure
-/// is logged and treated as "disguise off".
+/// is logged and treated as "disguise off". Where disguise does not exist
+/// (iOS, see [disguiseSupported]) the store is not even read: a config
+/// left by an older build is ignored and the app starts as MoaV Deploy.
 Future<DecoyConfig> loadDecoyConfig(SecureCredStore store) async {
+  if (!disguiseSupported) return DecoyConfig.off;
   try {
     final json = await store.readDecoy();
     return json == null ? DecoyConfig.off : DecoyConfig.fromJson(json);
@@ -44,8 +48,10 @@ enum PinCheck {
 
 /// Disguise on/off plus the passcode check and its rate limit.
 class DecoyNotifier extends Notifier<DecoyConfig> {
+  /// Always off where disguise does not exist, whatever was booted with.
   @override
-  DecoyConfig build() => ref.read(decoyBootProvider);
+  DecoyConfig build() =>
+      disguiseSupported ? ref.read(decoyBootProvider) : DecoyConfig.off;
 
   SecureCredStore get _store => ref.read(secureCredStoreProvider);
   DecoyIdentity get _identity => ref.read(decoyIdentityProvider);
@@ -53,11 +59,15 @@ class DecoyNotifier extends Notifier<DecoyConfig> {
 
   /// Sets the passcode, persists the config and switches the launcher
   /// identity. On a native failure the config is rolled back and the error
-  /// is rethrown for the UI to show.
+  /// is rethrown for the UI to show. Refused outright (nothing written)
+  /// where disguise does not exist.
   Future<void> enable({
     required String pin,
     required DecoyGesture gesture,
   }) async {
+    if (!disguiseSupported) {
+      throw UnsupportedError('Disguise mode is not available on this platform');
+    }
     if (!DecoyPin.isValid(pin)) {
       throw ArgumentError('Passcode must be ${DecoyPin.minLength} to '
           '${DecoyPin.maxLength} digits');
