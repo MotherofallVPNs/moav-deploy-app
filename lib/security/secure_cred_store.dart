@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../core/demo_moav_controller.dart' show DemoInstallStore;
 import '../core/server_profile.dart';
+import 'decoy/decoy_support.dart';
 
 /// Thin wrapper over [FlutterSecureStorage] so the rest of the app never
 /// touches storage keys directly.
@@ -130,14 +131,16 @@ class SecureCredStore implements DemoInstallStore {
   /// handle from the platform secure store. The disguise config
   /// ([decoyKey]) is the one entry written back afterwards, so the app
   /// keeps its Notes identity (and the passcode that reveals it) after a
-  /// wipe; the disguise screen can turn it off deliberately.
+  /// wipe; the disguise screen can turn it off deliberately. Where
+  /// disguise does not exist (iOS, see [disguiseSupported]) nothing is
+  /// kept: the wipe leaves the store empty.
   ///
   /// Deletes each key individually **and** calls `deleteAll`, then reads the
   /// store back and refuses to report success while anything else is left.
   /// Returns the number of entries removed.
   Future<int> wipeAll() async {
     final before = await _storage.readAll();
-    final decoy = before[decoyKey];
+    final decoy = disguiseSupported ? before[decoyKey] : null;
     for (final key in before.keys) {
       await _storage.delete(key: key);
     }
@@ -145,8 +148,8 @@ class SecureCredStore implements DemoInstallStore {
     if (decoy != null) {
       await _storage.write(key: decoyKey, value: decoy);
     }
-    final after = await _storage.readAll()
-      ..remove(decoyKey);
+    final after = await _storage.readAll();
+    if (decoy != null) after.remove(decoyKey);
     if (after.isNotEmpty) {
       throw StateError(
         'Secure storage still holds ${after.length} item(s) after wipe',

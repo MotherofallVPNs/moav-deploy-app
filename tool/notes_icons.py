@@ -13,8 +13,10 @@ Outputs:
   android/app/src/main/res/drawable-*/ic_notes_foreground.png
       adaptive foreground, 108dp canvas, sheet inside the 66dp safe circle
       (the background layer is the solid colour ic_notes_background)
-  ios/Runner/Assets.xcassets/NotesIcon.appiconset/     alternate app icon,
-      same size list as AppIcon.appiconset, no alpha
+
+Android only: the iOS build has no disguise mode and must not carry an
+alternate app icon (App Store Review Guideline 5.6), so nothing is written
+under ios/.
 
 Run from the repo root:
 
@@ -25,7 +27,6 @@ Requires Pillow (brew install pillow / pip install pillow).
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
@@ -33,8 +34,6 @@ from PIL import Image, ImageDraw, ImageFilter
 ROOT = Path(__file__).resolve().parent.parent
 MASTER = ROOT / "assets/icon/notes-icon-1024.png"
 ANDROID_RES = ROOT / "android/app/src/main/res"
-IOS_APPICON = ROOT / "ios/Runner/Assets.xcassets/AppIcon.appiconset"
-IOS_NOTESICON = ROOT / "ios/Runner/Assets.xcassets/NotesIcon.appiconset"
 
 # Keep in step with ic_notes_background in res/values/colors.xml.
 AMBER_TOP = (255, 200, 61)
@@ -152,31 +151,12 @@ def write_android() -> None:
         fg.save(drawable / "ic_notes_foreground.png")
 
 
-def write_ios() -> None:
-    master = full_bleed(1024).convert("RGB")
-    IOS_NOTESICON.mkdir(parents=True, exist_ok=True)
-    contents = json.loads((IOS_APPICON / "Contents.json").read_text())
-    images = []
-    for entry in contents["images"]:
-        size_pt = float(entry["size"].split("x")[0])
-        scale = int(entry["scale"].rstrip("x"))
-        px = round(size_pt * scale)
-        name = f"Notes-{entry['size']}@{scale}x.png"
-        master.resize((px, px), Image.LANCZOS).save(IOS_NOTESICON / name)
-        images.append({**entry, "filename": name})
-    (IOS_NOTESICON / "Contents.json").write_text(
-        json.dumps({"images": images, "info": contents["info"]}, indent=2) + "\n"
-    )
-
-
 def main() -> None:
     MASTER.parent.mkdir(parents=True, exist_ok=True)
     full_bleed(1024).convert("RGB").save(MASTER)
     write_android()
-    write_ios()
     print("wrote", MASTER.relative_to(ROOT))
     print("wrote Android mipmap/drawable ic_notes* for", ", ".join(DENSITIES))
-    print("wrote", IOS_NOTESICON.relative_to(ROOT))
 
 
 if __name__ == "__main__":

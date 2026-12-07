@@ -1,12 +1,11 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 
 /// Disguise mode (issue #15): the native pieces the Dart side relies on.
-/// Android swaps two predeclared activity-aliases; iOS has an alternate
-/// app icon compiled into the asset catalog.
+/// Android swaps two predeclared activity-aliases; the iOS project carries
+/// nothing of it (no alternate app icon, no channel).
 
 const _res = 'android/app/src/main/res';
 const _densities = {
@@ -125,47 +124,65 @@ void main() {
     });
   });
 
-  group('iOS', () {
-    test('NotesIcon alternate icon is compiled into the app', () {
+  // App Store Review Guideline 5.6: the iOS build has no disguise mode, so
+  // the project must not carry any of its static pieces either.
+  group('iOS carries no disguise artifacts', () {
+    const runner = 'ios/Runner';
+
+    test('no alternate app icon is compiled into the app', () {
       final pbx =
           File('ios/Runner.xcodeproj/project.pbxproj').readAsStringSync();
+      expect(pbx, isNot(contains('ASSETCATALOG_COMPILER_ALTERNATE_APPICON')));
+      expect(pbx,
+          isNot(contains('ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS')));
+      expect(pbx, isNot(contains('NotesIcon')));
       expect(
-        'ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = NotesIcon;'
-            .allMatches(pbx)
-            .length,
+        'ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;'.allMatches(pbx).length,
         3,
-        reason: 'Debug, Release and Profile of the Runner target',
+        reason: 'Debug, Release and Profile keep the one MoaV icon',
       );
-      expect(
-        'ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;'
-            .allMatches(pbx)
-            .length,
-        3,
-      );
-      final swift = File('ios/Runner/AppDelegate.swift').readAsStringSync();
-      expect(swift, contains('"org.motherofallvpns.moavdeploy/decoy"'));
-      expect(swift, contains('static let notesIcon = "NotesIcon"'));
-      expect(swift, contains('setAlternateIconName'));
-      expect(swift, contains('"renameLauncher": false'));
+      final plist = File('$runner/Info.plist').readAsStringSync();
+      expect(plist, isNot(contains('CFBundleAlternateIcons')));
+      expect(plist, isNot(contains('CFBundleIcons')));
+      expect(plist, contains('<string>MoaV Deploy</string>'));
     });
 
-    test('NotesIcon.appiconset mirrors AppIcon sizes with real files', () {
-      const dir = 'ios/Runner/Assets.xcassets';
-      final app = jsonDecode(
-          File('$dir/AppIcon.appiconset/Contents.json').readAsStringSync());
-      final notes = jsonDecode(
-          File('$dir/NotesIcon.appiconset/Contents.json').readAsStringSync());
-      final appImages = (app['images'] as List).cast<Map<String, Object?>>();
-      final notesImages =
-          (notes['images'] as List).cast<Map<String, Object?>>();
-      expect(notesImages, hasLength(appImages.length));
-      for (final image in notesImages) {
-        final pt = double.parse((image['size'] as String).split('x').first);
-        final scale = int.parse((image['scale'] as String).replaceAll('x', ''));
-        final px = (pt * scale).round();
-        final file = '$dir/NotesIcon.appiconset/${image['filename']}';
-        expect(File(file).existsSync(), isTrue, reason: file);
-        expect(_pngSize(file), (px, px), reason: file);
+    test('AppIcon is the only icon set in the asset catalog', () {
+      final iconSets = Directory('$runner/Assets.xcassets')
+          .listSync()
+          .map((e) => e.uri.pathSegments.lastWhere((s) => s.isNotEmpty))
+          .where((name) => name.endsWith('.appiconset'))
+          .toList();
+      expect(iconSets, ['AppIcon.appiconset']);
+      final notesFiles = Directory('ios')
+          .listSync(recursive: true)
+          .map((e) => e.path)
+          .where((p) => !p.contains('/Pods/') && !p.contains('/.symlinks/'))
+          .where((p) => p.split('/').last.toLowerCase().contains('notes'));
+      expect(notesFiles, isEmpty);
+    });
+
+    test('no native decoy channel, icon switch or Notes cover', () {
+      final sources = Directory(runner)
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.swift') || f.path.endsWith('.h'))
+          .toList();
+      expect(sources, isNotEmpty);
+      for (final file in sources) {
+        final text = file.readAsStringSync();
+        for (final banned in [
+          'setAlternateIconName',
+          'alternateIconName',
+          'supportsAlternateIcons',
+          'org.motherofallvpns.moavdeploy/decoy',
+          'DecoyChannel',
+          'NotesIcon',
+          'Notes',
+          'decoy',
+        ]) {
+          expect(text, isNot(contains(banned)), reason: '${file.path}: $banned');
+        }
       }
     });
   });

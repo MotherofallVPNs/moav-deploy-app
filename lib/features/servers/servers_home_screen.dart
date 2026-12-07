@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/moav_controller.dart';
 import '../../core/moav_links.dart';
 import '../../core/server_profile.dart';
+import '../../security/decoy/decoy_support.dart';
 import '../../theme/moav_theme.dart';
 import '../../widgets/brand_icon.dart';
 import '../../widgets/moav_app_bar.dart';
@@ -40,45 +41,47 @@ class ServersHomeScreen extends ConsumerWidget {
             icon: const Icon(Icons.menu),
             onSelected: (action) =>
                 _handleHomeAction(context, ref, action, servers.value?.length),
-            itemBuilder: (_) => const [
-              PopupMenuItem(
+            itemBuilder: (_) => [
+              const PopupMenuItem(
                 value: _HomeAction.keys,
                 child: ListTile(
                   leading: Icon(Icons.key_outlined),
                   title: Text('SSH keys'),
                 ),
               ),
-              PopupMenuItem(
-                value: _HomeAction.disguise,
-                child: ListTile(
-                  leading: Icon(Icons.visibility_off_outlined),
-                  title: Text('Disguise mode'),
+              // Android only: the iOS build has no disguise mode.
+              if (disguiseSupported)
+                const PopupMenuItem(
+                  value: _HomeAction.disguise,
+                  child: ListTile(
+                    leading: Icon(Icons.visibility_off_outlined),
+                    title: Text('Disguise mode'),
+                  ),
                 ),
-              ),
-              PopupMenuItem(
+              const PopupMenuItem(
                 value: _HomeAction.docs,
                 child: ListTile(
                   leading: Icon(Icons.menu_book_outlined),
                   title: Text('Documentation'),
                 ),
               ),
-              PopupMenuItem(
+              const PopupMenuItem(
                 value: _HomeAction.support,
                 child: ListTile(
                   leading: Icon(Icons.favorite_outline),
                   title: Text('Support us'),
                 ),
               ),
-              PopupMenuItem(
+              const PopupMenuItem(
                 value: _HomeAction.about,
                 child: ListTile(
                   leading: Icon(Icons.info_outline),
                   title: Text('About'),
                 ),
               ),
-              _SocialRow(),
-              PopupMenuDivider(),
-              PopupMenuItem(
+              const _SocialRow(),
+              const PopupMenuDivider(),
+              const PopupMenuItem(
                 value: _HomeAction.wipe,
                 child: ListTile(
                   leading: Icon(Icons.delete_forever_outlined),
@@ -152,6 +155,7 @@ Future<void> _handleHomeAction(
     case _HomeAction.keys:
       await Navigator.of(context).push(KeyringScreen.route());
     case _HomeAction.disguise:
+      if (!disguiseSupported) return;
       await Navigator.of(context).push(DisguiseScreen.route());
     case _HomeAction.wipe:
       await showWipeDialog(context, ref, serverCount: serverCount);

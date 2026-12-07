@@ -15,7 +15,8 @@ final decoyCapabilitiesProvider = FutureProvider<DecoyCapabilities>(
 );
 
 /// Turns disguise mode on and off. Reached from the home menu, i.e. only
-/// after the app lock.
+/// after the app lock. Android only: the iOS build has no menu entry for
+/// it (see `disguiseSupported`).
 class DisguiseScreen extends ConsumerStatefulWidget {
   const DisguiseScreen({super.key});
 
@@ -119,11 +120,6 @@ class _DisguiseScreenState extends ConsumerState<DisguiseScreen> {
                   'leaves the recent apps list, then open Notes from your '
                   'launcher.\n\n${_gesture.label}, then enter your passcode '
                   'to get back here.',
-            DecoyCapabilities(switchIcon: true) =>
-              'The home screen icon is now the Notes icon. iOS keeps the '
-                  'name MoaV Deploy under it and on the launch screen.\n\n'
-                  '${_gesture.label}, then enter your passcode to get back '
-                  'here.',
             _ => 'This device cannot change the launcher name or icon, so '
                 'only the Notes front screen is used.\n\n${_gesture.label}, '
                 'then enter your passcode to get back here.',
@@ -131,7 +127,7 @@ class _DisguiseScreenState extends ConsumerState<DisguiseScreen> {
         : caps.renameLauncher
             ? 'The launcher shows MoaV Deploy again. Close the app so the '
                 'Notes entry leaves the recent apps list.'
-            : 'The app icon is MoaV Deploy again.';
+            : 'The Notes front screen is off again.';
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -200,10 +196,6 @@ class _DisguiseScreenState extends ConsumerState<DisguiseScreen> {
               DecoyCapabilities(renameLauncher: true) =>
                 'Your launcher shows Notes with a notes icon instead of '
                     'MoaV Deploy.',
-              DecoyCapabilities(switchIcon: true) =>
-                'The icon becomes the Notes icon. iOS does not let an app '
-                    'change its name, so the label under the icon and the '
-                    'launch screen still say MoaV Deploy.',
               _ => 'Not available on this device: only the Notes front '
                   'screen is used.',
             },
@@ -234,7 +226,7 @@ class _DisguiseScreenState extends ConsumerState<DisguiseScreen> {
             body: caps.renameLauncher
                 ? 'Settings > Apps still lists MoaV Deploy with its package '
                     'name, and so does the app store you installed from.'
-                : 'Settings and the App Store still show MoaV Deploy.',
+                : 'The system settings still list MoaV Deploy.',
           ),
           if (config.enabled) ...[
             const SectionHeader('Status'),

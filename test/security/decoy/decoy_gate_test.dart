@@ -270,15 +270,19 @@ void main() {
     expect(formatNoteDate(DateTime(2025, 3, 3), now: now), '3 Mar 2025');
   });
 
-  test('the platform identity is a no-op off Android and iOS', () async {
+  test('the platform identity is a no-op off Android, iOS included',
+      () async {
     expect(DecoyIdentity.forPlatform(), isA<MethodChannelDecoyIdentity>());
-    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    final id = DecoyIdentity.forPlatform();
-    expect(id, isA<UnsupportedDecoyIdentity>());
-    expect((await id.capabilities()).switchIcon, isFalse);
-    expect(await id.isNotes(), isFalse);
-    expect(await id.closeApp(), isFalse);
-    await id.apply(notes: true);
+    for (final platform in [TargetPlatform.iOS, TargetPlatform.linux]) {
+      debugDefaultTargetPlatformOverride = platform;
+      final id = DecoyIdentity.forPlatform();
+      expect(id, isA<UnsupportedDecoyIdentity>(), reason: '$platform');
+      expect((await id.capabilities()).switchIcon, isFalse);
+      expect((await id.capabilities()).renameLauncher, isFalse);
+      expect(await id.isNotes(), isFalse);
+      expect(await id.closeApp(), isFalse);
+      await id.apply(notes: true);
+    }
   });
 }

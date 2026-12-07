@@ -56,10 +56,11 @@ the bundles this app produces.
 - **Built for at-risk users.** Biometric app lock, secrets only in the
   platform secure store, scrubbed logs, no telemetry, no backend, and an
   emergency wipe that clears every stored server and key.
-- **Disguise mode.** The app can present itself as a plain Notes app (name
-  and icon on Android, icon on iOS) with a working notes screen in front; a
+- **Disguise mode (Android only).** The app can present itself as a plain
+  Notes app (launcher name and icon) with a working notes screen in front; a
   secret gesture plus a per-device passcode reveals the real app behind its
-  usual lock. See [docs/DISGUISE.md](docs/DISGUISE.md).
+  usual lock. The iOS build does not include this feature at all. See
+  [docs/DISGUISE.md](docs/DISGUISE.md).
 - **Demo server.** "Try a demo server" on the Add Server screen (or the
   empty servers list) walks the whole app on an emulated box: the pre-filled
   install, users and QR bundles, service stop/start, health, analytics and

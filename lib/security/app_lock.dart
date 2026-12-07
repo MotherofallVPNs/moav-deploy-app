@@ -7,6 +7,7 @@ import 'package:local_auth_darwin/local_auth_darwin.dart';
 import '../features/wipe/wipe_dialog.dart';
 import '../theme/moav_theme.dart';
 import 'decoy/decoy_provider.dart';
+import 'decoy/decoy_support.dart';
 
 /// How one unlock attempt authenticates.
 enum UnlockMethod {
@@ -183,7 +184,7 @@ class AppLockNotifier extends Notifier<LockState> {
   Future<void> _run(UnlockMethod? method) async {
     state = LockState.unlocking;
     final service = ref.read(appLockServiceProvider);
-    final disguised = ref.read(decoyProvider).enabled;
+    final disguised = disguiseSupported && ref.read(decoyProvider).enabled;
     final enrolled =
         await ref.read(enrolledBiometricsProvider.notifier).refresh();
     if (!ref.mounted) return;

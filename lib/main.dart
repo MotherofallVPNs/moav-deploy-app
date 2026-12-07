@@ -7,6 +7,7 @@ import 'app.dart';
 import 'core/app_error.dart';
 import 'security/app_log.dart';
 import 'security/decoy/decoy_provider.dart';
+import 'security/decoy/decoy_support.dart';
 import 'security/secure_cred_store.dart';
 import 'theme/moav_theme.dart';
 
@@ -16,15 +17,18 @@ Future<void> main() async {
   // never printed anywhere.
   AppLog.installGlobalHandlers();
   registerBundledLicenses();
-  // Disguise is decided before the first frame: a disguised launch must
-  // never paint the MoaV lockup, not even for one frame.
+  // Disguise (Android only) is decided before the first frame: a disguised
+  // launch must never paint the MoaV lockup, not even for one frame. Where
+  // disguise does not exist (iOS) nothing is read and nothing is overridden:
+  // the app always starts as MoaV Deploy.
   binding.deferFirstFrame();
-  final decoy = await loadDecoyConfig(SecureCredStore());
-  if (!decoy.enabled) holdFirstFrameForMark(binding);
+  final decoy =
+      disguiseSupported ? await loadDecoyConfig(SecureCredStore()) : null;
+  if (decoy == null || !decoy.enabled) holdFirstFrameForMark(binding);
   binding.allowFirstFrame();
   runApp(ProviderScope(
     retry: noProviderRetry,
-    overrides: [decoyBootProvider.overrideWithValue(decoy)],
+    overrides: [if (decoy != null) decoyBootProvider.overrideWithValue(decoy)],
     child: const MoavDeployApp(),
   ));
 }

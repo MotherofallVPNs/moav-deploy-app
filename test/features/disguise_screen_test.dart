@@ -130,21 +130,26 @@ void main() {
     expect(find.text('Turn off disguise'), findsNothing);
   });
 
-  testWidgets('iOS: honest about the name and no close button',
+  testWidgets('no launcher switch: says so and has no close button',
       (tester) async {
     final store = MemoryCredStore();
-    final identity = FakeDecoyIdentity(renameLauncher: false);
+    final identity =
+        FakeDecoyIdentity(renameLauncher: false, switchIcon: false);
     await tester.pumpWidget(_app(store, identity));
     await tester.pumpAndSettle();
     await _openScreen(tester);
     expect(
-      find.textContaining('iOS does not let an app change its name'),
+      find.textContaining('Not available on this device'),
       findsOneWidget,
     );
     await _fill(tester, '2580', '2580');
     expect(find.widgetWithText(AlertDialog, 'Disguise is on'), findsOneWidget);
-    expect(find.textContaining('iOS keeps the name MoaV Deploy'),
-        findsOneWidget);
+    expect(
+      find.textContaining('cannot change the launcher name or icon'),
+      findsOneWidget,
+    );
+    // Nothing in the screen talks about iOS: that build has no disguise.
+    expect(find.textContaining('iOS'), findsNothing);
     expect(find.text('Close app'), findsNothing);
     expect(find.text('Done'), findsOneWidget);
     await tester.tap(find.text('Done'));
