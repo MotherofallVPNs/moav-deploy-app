@@ -17,8 +17,13 @@ import 'moav_controller.dart';
 /// `apply.pending` is written by the update job when it pulled a new
 /// revision and removed by a successful apply of all services.
 ///
-/// MoaV has no one-shot for this (`moav update` only prints the steps), so
-/// the job composes it; see docs/MOAV-CLI-GAPS.md.
+/// This job composes the sequence itself. MoaV gained a one-shot of its own in
+/// 2.6.0-rc.1 (`moav apply`, with `--status [--json]` for a detached run), and
+/// it covers the three targeted steps this job cannot: `moav bootstrap` when a
+/// config template changed, new `setup` jobs, and `--force-recreate` for a
+/// changed mounted config. Moving onto it needs a capability probe and a
+/// fallback for servers older than rc.1, and apply reports six steps against
+/// this job's four, so it is a change of its own; see docs/MOAV-CLI-GAPS.md.
 class ApplyScript {
   ApplyScript._();
 
