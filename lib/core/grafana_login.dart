@@ -18,13 +18,23 @@ class GrafanaLogin {
   static const loginPath = '/login';
   static const timeout = Duration(seconds: 20);
 
-  /// Posts [user]/[password] to `[origin]/login`; returns the cookies to
-  /// install. Throws [GrafanaLoginRejected] on a 401 and [AppError] when
-  /// Grafana cannot be reached or answers something else.
+  /// The `login` endpoint under [origin]'s base path. At the root that is
+  /// `/login`; when Grafana is served under a secret sub-path (secret-path
+  /// mode, `serve_from_sub_path`) the origin carries that prefix and the login
+  /// form lives at `<prefix>/login`.
+  static String loginPathFor(Uri origin) {
+    final base = origin.path;
+    if (base.isEmpty || base == '/') return loginPath;
+    return base.endsWith('/') ? '${base}login' : '$base$loginPath';
+  }
+
+  /// Posts [user]/[password] to the `login` endpoint under [origin]; returns
+  /// the cookies to install. Throws [GrafanaLoginRejected] on a 401 and
+  /// [AppError] when Grafana cannot be reached or answers something else.
   ///
-  /// [origin] must be the tunnel origin (`https://127.0.0.1:<port>`); the
-  /// certificate check is relaxed for that loopback host only, because the
-  /// hop is already inside the SSH session.
+  /// [origin] is the tunnel origin (`https://127.0.0.1:<port>`), optionally
+  /// with Grafana's sub-path; the certificate check is relaxed for that host
+  /// and port only, because the hop is already inside the SSH session.
   static Future<List<Cookie>> signIn(
     Uri origin, {
     required String user,
@@ -36,7 +46,7 @@ class GrafanaLogin {
         (cert, host, port) => host == origin.host && port == origin.port;
     try {
       final request = await http
-          .postUrl(origin.replace(path: loginPath))
+          .postUrl(origin.replace(path: loginPathFor(origin)))
           .timeout(timeout);
       request.headers.contentType = ContentType.json;
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');

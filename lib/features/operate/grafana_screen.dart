@@ -50,6 +50,7 @@ class GrafanaScreen extends ConsumerStatefulWidget {
 class _GrafanaScreenState extends ConsumerState<GrafanaScreen> {
   ServerTunnel? _tunnel;
   GrafanaAccess? _access;
+  ManagementAccess _mgmt = ManagementAccess.unknown;
   WebViewController? _web;
   String? _password;
   Object? _error;
@@ -57,6 +58,11 @@ class _GrafanaScreenState extends ConsumerState<GrafanaScreen> {
   var _progress = 0;
   var _opening = true;
   var _signedIn = false;
+
+  /// Grafana's base path on the tunnel. Root in legacy/loopback/public modes;
+  /// in secret-path mode Grafana is served under `/<slug>/grafana/` and the
+  /// webview and sign-in must use that prefix (the path of the reported URL).
+  String _basePath = '/';
 
   @override
   void initState() {
@@ -86,13 +92,14 @@ class _GrafanaScreenState extends ConsumerState<GrafanaScreen> {
     _authNotice = null;
     _signedIn = false;
     _web = null;
+    _basePath = '/';
     if (!mounted) return;
     setState(() {});
     await previous?.close();
     final profile = widget.profile;
     final controller = ref.read(moavControllerProvider(profile.id));
     try {
-      final (access, tunnel) = await ref
+      final (access, mgmt, tunnel) = await ref
           .read(activityProvider.notifier)
           .run('Grafana · ${profile.label}', (op) async {
         op.log('Reading ${MoavCli.grafanaPortKey} and '
@@ -105,20 +112,41 @@ class _GrafanaScreenState extends ConsumerState<GrafanaScreen> {
             hint: 'Enable the monitoring profile from the Services tab first.',
           );
         }
-        op.log('Grafana on port ${access.port} (${access.scheme}); password '
+        // Access mode decides how Grafana is reached. The reported URL may
+        // carry a secret path, so only the mode is logged, never the URL.
+        final mgmt = await _resolveManagement(controller);
+        op.log('Grafana on port ${access.port} (${access.scheme}); access '
+            'mode ${mgmt.mode.name}; password '
             '${access.password == null ? 'not set in .env' : 'read'}');
         final tunnel = await controller.openTunnel(access.port);
         op.log('Forwarding 127.0.0.1:${tunnel.localPort} on this device '
             'to 127.0.0.1:${access.port} on the server');
-        return (access, tunnel);
+        return (access, mgmt, tunnel);
       });
       if (!mounted) {
         await tunnel.close();
         return;
       }
       _access = access;
+      _mgmt = mgmt;
       _tunnel = tunnel;
       _password = access.password;
+      // In secret-path mode Grafana only answers under its secret sub-path;
+      // without the reported URL (slug not set yet) it cannot be reached.
+      if (mgmt.mode == MgmtMode.secretPath) {
+        final path = mgmt.grafanaUrl?.path;
+        if (path == null || path.isEmpty) {
+          await tunnel.close();
+          _tunnel = null;
+          throw const AppError(
+            AppErrorKind.unreachable,
+            'The management URL for this server is not available yet.',
+            hint: 'Run "moav status" (or "moav mgmt-url") on the server to get '
+                'the dashboard URL, then try again.',
+          );
+        }
+        _basePath = path;
+      }
       await _signInAndLoad();
     } on Object catch (e) {
       if (!mounted) return;
@@ -129,7 +157,25 @@ class _GrafanaScreenState extends ConsumerState<GrafanaScreen> {
     }
   }
 
-  Uri get _origin => _tunnel!.uri(scheme: _access!.scheme);
+  Uri get _origin => _tunnel!.uri(scheme: _access!.scheme, path: _basePath);
+
+  /// Fetches the reachable management URLs and persists a secret-path URL to
+  /// the secure store, so it can be shown again when the server is briefly
+  /// unreachable. On an older server (no reported URL) a remembered one is
+  /// used instead. The URL is never logged.
+  Future<ManagementAccess> _resolveManagement(MoavController controller) async {
+    final store = ref.read(secureCredStoreProvider);
+    final live = await controller.managementAccess();
+    if (live.mode == MgmtMode.secretPath && live.hasBrowserUrl) {
+      await store.writeMgmtUrls(widget.profile.id, live.toJson());
+      return live;
+    }
+    if (live.mode == MgmtMode.unknown) {
+      final cached = await store.readMgmtUrls(widget.profile.id);
+      if (cached != null) return ManagementAccess.fromJson(cached);
+    }
+    return live;
+  }
 
   /// Signs in over the tunnel, installs the cookies and loads Grafana. A
   /// missing or rejected password falls back to asking for it; declining
@@ -246,11 +292,14 @@ class _GrafanaScreenState extends ConsumerState<GrafanaScreen> {
     ).whenComplete(field.dispose);
   }
 
+  /// The URL to open Grafana in an external browser, or `null` when there is
+  /// none for this access mode (loopback — reached only over the tunnel). In
+  /// legacy/public mode it falls back to the published host:port.
   Uri? get _publicUrl {
     final access = _access;
     if (access == null) return null;
-    return Uri(
-        scheme: access.scheme, host: widget.profile.host, port: access.port);
+    return _mgmt.browserGrafanaUrl(
+        host: widget.profile.host, port: access.port);
   }
 
   @override

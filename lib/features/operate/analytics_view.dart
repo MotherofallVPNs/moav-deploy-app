@@ -51,10 +51,16 @@ class AnalyticsView extends ConsumerWidget {
         state: mon,
         onRefresh: refreshAll,
         loadingLabel: 'Checking Grafana…',
-        builder: (context, m) => ListView(
+        builder: (context, m) {
+          // The reachable dashboard URLs come from `moav status` (resolved for
+          // the server's access mode), not constructed from a fixed port. An
+          // older server reports no mode and resolves to the legacy URLs.
+          final mgmt = status.data?.management ?? ManagementAccess.unknown;
+          final adminUrl = mgmt.browserAdminUrl();
+          return ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
           children: [
-            _GrafanaCard(monitoring: m, profile: profile),
+            _GrafanaCard(monitoring: m, management: mgmt, profile: profile),
             SectionHeader(
               'Headline metrics',
               trailing: _SectionRefresh(
@@ -104,7 +110,10 @@ class AnalyticsView extends ConsumerWidget {
                         children: [
                           const Text('Admin dashboard'),
                           Text(
-                            m.adminUrl.toString(),
+                            // No reachable URL (loopback): the dashboard is
+                            // reached through this SSH connection in-app.
+                            adminUrl?.toString() ??
+                                'Reached over this SSH connection',
                             style: moavMono(
                               size: 11,
                               weight: FontWeight.w400,
@@ -121,7 +130,8 @@ class AnalyticsView extends ConsumerWidget {
               ),
             ],
           ],
-        ),
+        );
+        },
       ),
     );
   }
@@ -268,15 +278,22 @@ class _StatusSection extends StatelessWidget {
 }
 
 class _GrafanaCard extends StatelessWidget {
-  const _GrafanaCard({required this.monitoring, required this.profile});
+  const _GrafanaCard({
+    required this.monitoring,
+    required this.management,
+    required this.profile,
+  });
 
   final Monitoring monitoring;
+  final ManagementAccess management;
   final ServerProfile profile;
 
   @override
   Widget build(BuildContext context) {
     final m = monitoring;
-    final url = m.grafanaUrl;
+    // The reachable Grafana URL for the server's access mode; `null` in
+    // loopback mode, where Grafana is opened in-app over the SSH tunnel.
+    final url = management.browserGrafanaUrl();
     final (pill, text) = switch (m.grafanaHealthy) {
       true => (
           const StatusPill('up', tone: StatusTone.pass),
@@ -344,14 +361,17 @@ class _GrafanaCard extends StatelessWidget {
                 icon: Icons.dashboard_outlined,
                 label: 'Open Grafana',
               ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                onPressed: url == null
-                    ? null
-                    : () => launchUrl(url, mode: LaunchMode.externalApplication),
-                icon: const Icon(Icons.open_in_browser, size: 18),
-                label: const Text('In browser'),
-              ),
+              // No external URL in loopback mode: Grafana is only reachable
+              // through the SSH tunnel, so the in-app view above is the way in.
+              if (url != null) ...[
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: () =>
+                      launchUrl(url, mode: LaunchMode.externalApplication),
+                  icon: const Icon(Icons.open_in_browser, size: 18),
+                  label: const Text('In browser'),
+                ),
+              ],
             ],
           ),
         ],
