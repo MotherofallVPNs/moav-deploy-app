@@ -43,6 +43,17 @@ void main() {
           'PrivateKey = [redacted]\nPresharedKey = [redacted]');
     });
 
+    test('redacts the secret-path management URL from status output', () {
+      const url = 'https://vpn.example.com:2053/k7f3zq9w2m8x1a4b/admin/';
+      final out = Redactor.scrub(
+          '{"mgmt_admin_url": "$url", "mgmt_mode": "secret-path"}');
+      expect(out, isNot(contains('k7f3zq9w2m8x1a4b')));
+      expect(out, contains('"mgmt_admin_url": "[redacted]"'));
+      // The slug variable form is scrubbed too.
+      expect(Redactor.scrub('MGMT_SLUG=k7f3zq9w2m8x1a4b'),
+          'MGMT_SLUG=[redacted]');
+    });
+
     test('redacts share links and subscription URLs from bundles', () {
       const links = [
         'vless://11111111-2222-3333-4444-555555555555@203.0.113.7:443?security=reality#alpha',

@@ -24,6 +24,7 @@ const _secret = 'grafana-pw-never-shown';
 class _Controller extends StubMoavController {
   final log = <String>[];
   GrafanaAccess access = const GrafanaAccess(port: 9444, password: _secret);
+  ManagementAccess management = ManagementAccess.unknown;
   FakeTunnel? tunnel;
 
   @override
@@ -38,6 +39,9 @@ class _Controller extends StubMoavController {
     log.add('grafana access');
     return access;
   }
+
+  @override
+  Future<ManagementAccess> managementAccess() async => management;
 
   @override
   Future<ServerTunnel> openTunnel(int remotePort) async {
@@ -167,6 +171,51 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(controller.tunnel!.closed, isTrue);
+    });
+
+    testWidgets('secret-path: tunnels under the reported sub-path and saves it',
+        (tester) async {
+      final store = MemoryCredStore()..profiles = [demoKeyProfile];
+      final controller = _Controller()
+        ..management = ManagementAccess(
+          mode: MgmtMode.secretPath,
+          grafanaUrl:
+              Uri.parse('https://demo.example.org:2053/slug123xyz/grafana/'),
+        );
+      final signIn = _SignIn();
+      await tester.pumpWidget(_app(store, controller, signIn));
+      await tester.pumpAndSettle();
+      await _openHubTile(tester, 'Grafana');
+
+      // Still tunnels to the loopback service port, but the webview and the
+      // sign-in POST use Grafana's secret sub-path.
+      expect(controller.log, ['grafana access', 'tunnel 9444']);
+      expect(signIn.calls.single.$1,
+          Uri.parse('https://127.0.0.1:45001/slug123xyz/grafana/'));
+      // The external-browser button opens the reported (public) URL.
+      expect(find.byTooltip('Open in browser'), findsOneWidget);
+      // The reported URL is remembered in the secure store.
+      expect(store.mgmtUrls['s1'], isNotNull);
+      expect(store.mgmtUrls['s1']!['mode'], 'secretPath');
+      _expectNoSecretOnScreen(tester);
+    });
+
+    testWidgets('loopback: no browser button, signs in at the tunnel root',
+        (tester) async {
+      final store = MemoryCredStore()..profiles = [demoKeyProfile];
+      final controller = _Controller()
+        ..management = const ManagementAccess(mode: MgmtMode.loopback);
+      final signIn = _SignIn();
+      await tester.pumpWidget(_app(store, controller, signIn));
+      await tester.pumpAndSettle();
+      await _openHubTile(tester, 'Grafana');
+
+      expect(controller.log, ['grafana access', 'tunnel 9444']);
+      expect(signIn.calls.single.$1, Uri.parse('https://127.0.0.1:45001/'));
+      // Loopback has no public URL: the only way in is the tunnel above.
+      expect(find.byTooltip('Open in browser'), findsNothing);
+      // Nothing is persisted for a non-secret-path mode.
+      expect(store.mgmtUrls, isEmpty);
     });
 
     testWidgets('honours the probed scheme (plain http, no certificate)',

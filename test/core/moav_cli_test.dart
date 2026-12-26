@@ -254,6 +254,57 @@ void jsonMain() {
       expect(s.grafanaUrl.toString(), 'https://vpn.example.com:9444');
       expect(s.grafanaCdnUrl, isNull);
       expect(s.defaultProfiles, ['proxy', 'wireguard', 'admin', 'monitoring']);
+      // An older server reports no management mode: the legacy published
+      // URLs are the reachable ones.
+      expect(s.mgmtMode, MgmtMode.unknown);
+      expect(s.mgmtAdminUrl, isNull);
+      expect(s.management.mode, MgmtMode.unknown);
+      expect(s.management.browserAdminUrl().toString(),
+          'https://vpn.example.com:9443');
+      expect(s.management.browserGrafanaUrl().toString(),
+          'https://vpn.example.com:9444');
+    });
+
+    test('parses the secret-path management fields (new server)', () {
+      final s = MoavCli.parseStatusJson(jsonFixture('status_secret_path.json'))!;
+      expect(s.mgmtMode, MgmtMode.secretPath);
+      expect(s.mgmtAdminUrl.toString(),
+          'https://vpn.example.com:2053/k7f3zq9w2m8x1a4b6c0d5e7g9h2j/admin/');
+      expect(s.mgmtGrafanaUrl.toString(),
+          'https://vpn.example.com:2053/k7f3zq9w2m8x1a4b6c0d5e7g9h2j/grafana/');
+      // The reachable URLs are the secret-path ones, not the loopback
+      // service addresses still carried in admin_url/grafana_url.
+      final m = s.management;
+      expect(m.mode, MgmtMode.secretPath);
+      expect(m.browserAdminUrl(host: 'vpn.example.com', port: 9443),
+          s.mgmtAdminUrl);
+      expect(m.browserGrafanaUrl(host: 'vpn.example.com', port: 9444),
+          s.mgmtGrafanaUrl);
+    });
+
+    test('loopback mode has no reachable URL (tunnel only)', () {
+      final s = MoavCli.parseStatusJson(
+        '{"version":"2.6.0","admin_url":"https://vpn.example.com:9443",'
+        '"grafana_url":"https://vpn.example.com:9444","mgmt_mode":"loopback",'
+        '"mgmt_admin_url":null,"mgmt_grafana_url":null,"default_profiles":[],'
+        '"services":[{"name":"admin","state":"running","uptime":"","ports":[]}]}',
+      )!;
+      expect(s.mgmtMode, MgmtMode.loopback);
+      expect(s.management.browserAdminUrl(host: 'h', port: 9443), isNull);
+      expect(s.management.browserGrafanaUrl(host: 'h', port: 9444), isNull);
+      expect(s.management.hasBrowserUrl, isFalse);
+    });
+
+    test('public mode falls back to the published host:port', () {
+      final s = MoavCli.parseStatusJson(
+        '{"version":"2.6.0","admin_url":"https://vpn.example.com:9443",'
+        '"grafana_url":"https://vpn.example.com:9444","mgmt_mode":"public",'
+        '"default_profiles":[],'
+        '"services":[{"name":"admin","state":"running","uptime":"","ports":[]}]}',
+      )!;
+      expect(s.mgmtMode, MgmtMode.publicPorts);
+      expect(s.management.browserAdminUrl().toString(),
+          'https://vpn.example.com:9443');
     });
 
     test('null URLs on a domainless box and raw compose states', () {
@@ -281,6 +332,37 @@ void jsonMain() {
       expect(t.report.services.length, 5);
       expect(MoavCli.parseStatusJson('{"version":"x"}'), isNull);
       expect(MoavCli.parseStatusJson(fixture('status.txt')), isNull);
+    });
+  });
+
+  group('parseMgmtUrlJson', () {
+    test('secret-path reports the reachable URLs', () {
+      final m = MoavCli.parseMgmtUrlJson(
+        '{"mgmt_mode":"secret-path",'
+        '"admin_url":"https://vpn.example.com:2053/slug123/admin/",'
+        '"grafana_url":"https://vpn.example.com:2053/slug123/grafana/"}',
+      );
+      expect(m.mode, MgmtMode.secretPath);
+      expect(m.adminUrl.toString(),
+          'https://vpn.example.com:2053/slug123/admin/');
+      expect(m.grafanaUrl.toString(),
+          'https://vpn.example.com:2053/slug123/grafana/');
+    });
+
+    test('loopback / public report the mode with no URL', () {
+      final loop = MoavCli.parseMgmtUrlJson(
+          '{"mgmt_mode":"loopback","admin_url":"","grafana_url":""}');
+      expect(loop.mode, MgmtMode.loopback);
+      expect(loop.adminUrl, isNull);
+      final pub = MoavCli.parseMgmtUrlJson(
+          '{"mgmt_mode":"public","admin_url":"","grafana_url":""}');
+      expect(pub.mode, MgmtMode.publicPorts);
+    });
+
+    test('empty output (older server, no mgmt-url verb) is unknown', () {
+      expect(MoavCli.parseMgmtUrlJson('').mode, MgmtMode.unknown);
+      expect(MoavCli.parseMgmtUrlJson('bash: mgmt-url: command not found').mode,
+          MgmtMode.unknown);
     });
   });
 

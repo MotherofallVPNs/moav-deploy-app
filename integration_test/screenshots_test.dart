@@ -533,6 +533,12 @@ class _FakeController implements MoavController {
   Future<AdminPanelAccess> adminPanelAccess() =>
       _lag(const AdminPanelAccess(port: 9443, password: 'gallery'));
 
+  // Legacy/public gallery server: no secret path appears in the store
+  // screenshots; the dashboards resolve to the published example.org URLs.
+  @override
+  Future<ManagementAccess> managementAccess() =>
+      _lag(ManagementAccess.unknown);
+
   @override
   Future<ServerTunnel> openTunnel(int remotePort) => _lag(_GalleryTunnel());
 

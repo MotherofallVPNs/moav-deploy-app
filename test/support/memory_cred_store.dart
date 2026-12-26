@@ -11,6 +11,7 @@ class MemoryCredStore implements SecureCredStore {
   final Map<String, String> secrets = {};
   final Map<String, String> sshKeySecrets = {};
   final Map<String, Map<String, Object?>> installHandles = {};
+  final Map<String, Map<String, Object?>> mgmtUrls = {};
   Map<String, Object?>? decoy;
   bool demoInstalled = false;
 
@@ -45,6 +46,13 @@ class MemoryCredStore implements SecureCredStore {
   Future<void> deleteInstallHandle(String id) async =>
       installHandles.remove(id);
   @override
+  Future<void> writeMgmtUrls(String id, Map<String, Object?> json) async =>
+      mgmtUrls[id] = json;
+  @override
+  Future<Map<String, Object?>?> readMgmtUrls(String id) async => mgmtUrls[id];
+  @override
+  Future<void> deleteMgmtUrls(String id) async => mgmtUrls.remove(id);
+  @override
   Future<bool> isInstalled() async => demoInstalled;
   @override
   Future<void> markInstalled() async => demoInstalled = true;
@@ -61,13 +69,18 @@ class MemoryCredStore implements SecureCredStore {
         ...secrets.keys,
         ...installHandles.keys,
         ...sshKeySecrets.keys,
+        ...mgmtUrls.keys,
       ];
   @override
   Future<int> wipeAll() async {
-    final removed = profiles.length + secrets.length + installHandles.length;
+    final removed = profiles.length +
+        secrets.length +
+        installHandles.length +
+        mgmtUrls.length;
     profiles = [];
     secrets.clear();
     installHandles.clear();
+    mgmtUrls.clear();
     sshKeys = [];
     sshKeySecrets.clear();
     demoInstalled = false;
