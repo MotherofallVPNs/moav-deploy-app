@@ -734,6 +734,9 @@ Proxy = snell, $domain, 6160, psk=${_fakeHex('$user:snell', 20)}, version=4, obf
       version: _version,
       adminUrl: _adminUrl,
       grafanaUrl: _grafanaUrl,
+      // Loopback mode: the dashboards are reached over SSH, with no public URL
+      // (so the analytics card never offers a browser link to example.org).
+      mgmtMode: MgmtMode.loopback,
       defaultProfiles: _profiles,
       services: [
         for (final s in _services)
@@ -1107,6 +1110,13 @@ Proxy = snell, $domain, 6160, psk=${_fakeHex('$user:snell', 20)}, version=4, obf
         port: 9444,
         enabled: _flags['ENABLE_MONITORING'] != 'false',
       );
+
+  /// The demo models the conservative loopback mode: the dashboards are
+  /// reached over the SSH tunnel and there is no public URL to launch, so
+  /// nothing ever opens example.org in a browser.
+  @override
+  Future<ManagementAccess> managementAccess() async =>
+      const ManagementAccess(mode: MgmtMode.loopback);
 
   @override
   Future<ServerTunnel> openTunnel(int remotePort) async {

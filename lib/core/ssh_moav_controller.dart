@@ -472,6 +472,18 @@ class SshMoavController implements MoavController {
     return access;
   }
 
+  /// Management access mode and reachable URLs from `moav mgmt-url --json`
+  /// (see [MoavCli.mgmtUrlJson]). The command never fails the shell and its
+  /// output is parsed here only, so the secret-path URL cannot land in an
+  /// error or a log. Older servers have no `mgmt-url` verb; the empty output
+  /// parses to [MgmtMode.unknown] and the caller falls back to host:port.
+  @override
+  Future<ManagementAccess> managementAccess() async {
+    final out = await _run(MoavCli.mgmtUrlJson,
+        allowFailure: true, timeout: flagsTimeout);
+    return MoavCli.parseMgmtUrlJson(out.stdout);
+  }
+
   /// `ssh -L` through the cached session to `127.0.0.1:[remotePort]` on
   /// the server. Close the tunnel when the view that uses it goes away.
   @override
