@@ -81,15 +81,42 @@ void main() {
 
   test('monitoring: grafana health + headline metrics', () async {
     final m = await controller.monitoring();
+    final s = await controller.status();
+    final mgmt = s.management;
     // ignore: avoid_print
-    print('grafana=${m.grafanaUrl} healthy=${m.grafanaHealthy} '
+    print('mode=${s.mgmtMode.name} reachable-grafana=${mgmt.grafanaUrl} '
+        'service-grafana=${m.grafanaUrl} healthy=${m.grafanaHealthy} '
         'v=${m.grafanaVersion} metrics=${m.metrics.map((x) => '${x.name}: ${x.value}${x.unit ?? ''}').join(', ')}');
+    // monitoring() reports the legacy service address (PORT_GRAFANA); the URL a
+    // browser can actually reach depends on the server's management mode, so
+    // assert against the mode the server reports rather than a fixed port.
     expect(m.grafanaUrl, isNotNull);
-    expect(m.grafanaUrl!.port, 9444);
     expect(m.adminUrl, isNotNull);
+    switch (s.mgmtMode) {
+      case MgmtMode.secretPath:
+        // Dashboards consolidated behind the web front under the secret path.
+        expect(mgmt.grafanaUrl, isNotNull);
+        expect(mgmt.grafanaUrl!.scheme, 'https');
+        expect(mgmt.grafanaUrl!.path, contains('/grafana/'));
+      case MgmtMode.publicPorts:
+      case MgmtMode.unknown:
+        // Older/public server: Grafana is published on its own host:port, the
+        // same address monitoring() reports.
+        expect(mgmt.grafanaUrl, isNotNull);
+        expect(mgmt.grafanaUrl!.port, m.grafanaUrl!.port);
+      case MgmtMode.loopback:
+        // No public URL; reached over the SSH tunnel the app already opens.
+        expect(mgmt.grafanaUrl, isNull);
+    }
     expect(m.grafanaHealthy, isTrue);
     expect(m.grafanaVersion, isNotNull);
-    expect(m.metrics.map((x) => x.name),
+    // Headline metrics come from metrics() (Prometheus via docker exec), not
+    // monitoring(): a hardened server keeps Prometheus internal-only, so
+    // monitoring()'s own metrics list is intentionally empty.
+    final mx = await controller.metrics();
+    // ignore: avoid_print
+    print('metrics=${mx.metrics.map((x) => '${x.name}: ${x.value}${x.unit ?? ''}').join(', ')}');
+    expect(mx.metrics.map((x) => x.name),
         containsAll(['Exporters up', 'Load (1m)', 'RAM available']));
-  }, skip: skip, timeout: const Timeout(Duration(minutes: 2)));
+  }, skip: skip, timeout: const Timeout(Duration(minutes: 3)));
 }
