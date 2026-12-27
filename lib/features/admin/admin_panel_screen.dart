@@ -44,6 +44,7 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
 
   ServerTunnel? _tunnel;
   AdminPanelAccess? _access;
+  ManagementAccess _mgmt = ManagementAccess.unknown;
   WebViewController? _web;
   String? _password;
   Object? _error;
@@ -86,7 +87,7 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
     final profile = widget.profile;
     final controller = ref.read(moavControllerProvider(profile.id));
     try {
-      final (access, tunnel) = await ref
+      final (access, mgmt, tunnel) = await ref
           .read(activityProvider.notifier)
           .run('Admin dashboard · ${profile.label}', (op) async {
         op.log('Reading ${MoavCli.adminPortKey} and '
@@ -99,12 +100,17 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
             hint: 'Enable the admin service from the Services tab first.',
           );
         }
-        op.log('Dashboard on port ${access.port}; password '
+        // The reported URL may carry a secret path, so only the mode is
+        // logged. The in-app webview reaches the panel through the tunnel at
+        // the loopback port in every mode, so the tunnel path is unchanged.
+        final mgmt = await _resolveManagement(controller);
+        op.log('Dashboard on port ${access.port}; access mode '
+            '${mgmt.mode.name}; password '
             '${access.password == null ? 'not set in .env' : 'read'}');
         final tunnel = await controller.openTunnel(access.port);
         op.log('Forwarding 127.0.0.1:${tunnel.localPort} on this device '
             'to 127.0.0.1:${access.port} on the server');
-        return (access, tunnel);
+        return (access, mgmt, tunnel);
       });
       if (!mounted) {
         await tunnel.close();
@@ -112,6 +118,7 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
       }
       setState(() {
         _access = access;
+        _mgmt = mgmt;
         _tunnel = tunnel;
         _password = access.password;
         _web = _buildWebView(tunnel);
@@ -227,10 +234,30 @@ class _AdminPanelScreenState extends ConsumerState<AdminPanelScreen> {
     ).whenComplete(field.dispose);
   }
 
+  /// Fetches the reachable management URLs and remembers a secret-path URL in
+  /// the secure store, falling back to a remembered one on an older server.
+  /// The URL is never logged.
+  Future<ManagementAccess> _resolveManagement(MoavController controller) async {
+    final store = ref.read(secureCredStoreProvider);
+    final live = await controller.managementAccess();
+    if (live.mode == MgmtMode.secretPath && live.hasBrowserUrl) {
+      await store.writeMgmtUrls(widget.profile.id, live.toJson());
+      return live;
+    }
+    if (live.mode == MgmtMode.unknown) {
+      final cached = await store.readMgmtUrls(widget.profile.id);
+      if (cached != null) return ManagementAccess.fromJson(cached);
+    }
+    return live;
+  }
+
+  /// The URL to open the admin dashboard in an external browser, or `null`
+  /// when there is none for this access mode (loopback — reached only over
+  /// the tunnel). In legacy/public mode it falls back to the host:port form.
   Uri? get _publicUrl {
     final access = _access;
     if (access == null) return null;
-    return Uri(scheme: 'https', host: widget.profile.host, port: access.port);
+    return _mgmt.browserAdminUrl(host: widget.profile.host, port: access.port);
   }
 
   @override

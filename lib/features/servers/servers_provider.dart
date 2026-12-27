@@ -86,6 +86,7 @@ class ServersNotifier extends AsyncNotifier<List<ServerProfile>> {
     await _store.saveProfiles(next);
     await _store.deleteSecret(id);
     await _store.deleteInstallHandle(id);
+    await _store.deleteMgmtUrls(id);
     // Removing the demo is the one way back to a fresh, uninstalled demo.
     if (id == ServerProfile.demoId) await _store.forgetDemoInstall();
     ref.invalidate(moavControllerProvider(id));

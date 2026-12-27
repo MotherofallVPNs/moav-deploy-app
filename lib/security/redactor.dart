@@ -32,6 +32,12 @@ class Redactor {
     'apikey',
     'auth_str',
     'short_id',
+    // The management URL carries a per-install secret path segment; scrub it
+    // from both the JSON field (`mgmt_admin_url`/`mgmt_grafana_url`) and the
+    // internal camelCase copy (`adminUrl`/`grafanaUrl`) as a last resort.
+    'mgmt_admin_url',
+    'mgmt_grafana_url',
+    'mgmt_slug',
   ];
 
   /// URI schemes whose payload is a client credential (MoaV share links).

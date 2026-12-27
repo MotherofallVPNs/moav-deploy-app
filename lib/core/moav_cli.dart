@@ -53,6 +53,11 @@ class MoavCli {
 
   // JSON commands keep stderr separate so stdout is exactly one document.
   static const statusJson = '$prelude"\$M" status --json';
+  // The management URL carries a per-install secret path, so stderr is dropped
+  // and the output is parsed only in [parseMgmtUrlJson]; it never reaches a log
+  // or an error. Older servers have no `mgmt-url` verb — the command fails and
+  // the empty output parses to [MgmtMode.unknown], so callers fall back.
+  static const mgmtUrlJson = '$prelude"\$M" mgmt-url --json 2>/dev/null';
   static const doctorJson = '$prelude"\$M" doctor --json';
   static const userListJson = '$prelude"\$M" user list --json';
   static String userAddJson(String name) =>
@@ -923,8 +928,12 @@ echo "__END__"
   // moav status
   // ---------------------------------------------------------------------------
 
-  /// `moav status --json`: `{version, admin_url, grafana_url, admin_port,
-  /// grafana_port, default_profiles, services: [{name, state, uptime, ports}]}`.
+  /// `moav status --json`: `{version, admin_url, grafana_url, mgmt_mode,
+  /// mgmt_admin_url, mgmt_grafana_url, admin_port, grafana_port,
+  /// default_profiles, services: [{name, state, uptime, ports}]}`.
+  ///
+  /// `mgmt_mode` and the `mgmt_*_url` fields are new; a server that omits them
+  /// resolves to [MgmtMode.unknown] and the legacy `admin_url`/`grafana_url`.
   static ServiceStatusReport? parseStatusJson(String raw, {DateTime? now}) {
     final doc = _asMap(decodeJsonDocument(raw));
     final list = doc?['services'];
@@ -949,7 +958,26 @@ echo "__END__"
       version: doc['version']?.toString(),
       adminUrl: uri(doc['admin_url']),
       grafanaUrl: uri(doc['grafana_url']),
+      mgmtMode: MgmtMode.parse(doc['mgmt_mode']?.toString()),
+      mgmtAdminUrl: uri(doc['mgmt_admin_url']),
+      mgmtGrafanaUrl: uri(doc['mgmt_grafana_url']),
       defaultProfiles: _stringList(doc['default_profiles']),
+    );
+  }
+
+  /// `moav mgmt-url --json`: `{mgmt_mode, admin_url, grafana_url}`, where the
+  /// URLs are the reachable secret-path URLs (empty outside secret-path mode).
+  /// Returns [ManagementAccess.unknown] when the output is empty or not JSON
+  /// (an older server with no `mgmt-url` verb), so callers fall back to the
+  /// legacy host:port form.
+  static ManagementAccess parseMgmtUrlJson(String raw) {
+    final doc = _asMap(decodeJsonDocument(raw));
+    if (doc == null) return ManagementAccess.unknown;
+    Uri? uri(Object? v) => v is String && v.isNotEmpty ? Uri.tryParse(v) : null;
+    return ManagementAccess(
+      mode: MgmtMode.parse(doc['mgmt_mode']?.toString()),
+      adminUrl: uri(doc['admin_url']),
+      grafanaUrl: uri(doc['grafana_url']),
     );
   }
 

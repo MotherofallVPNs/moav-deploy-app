@@ -103,6 +103,13 @@ abstract class MoavController {
   /// The password is handed over in memory only and never stored or logged.
   Future<AdminPanelAccess> adminPanelAccess();
 
+  /// The reachable management URLs and access mode the server reports (see
+  /// [ManagementAccess]). Older servers report nothing, so the result is
+  /// [MgmtMode.unknown] and callers fall back to the legacy host:port form.
+  /// The reported admin URL can carry a secret, so it is treated as a
+  /// credential: parsed from the command output only, never logged.
+  Future<ManagementAccess> managementAccess();
+
   /// Opens a loopback listener on this device that forwards to [remotePort]
   /// on the server, so a server-local web UI can be loaded in a webview.
   Future<ServerTunnel> openTunnel(int remotePort);
@@ -153,6 +160,119 @@ abstract class ServerTunnel {
   bool get isOpen;
 
   Future<void> close();
+}
+
+/// How the server exposes its management plane (admin dashboard + Grafana),
+/// reported by `moav status --json` as `mgmt_mode`.
+///
+/// Servers from before this feature do not report a mode; they are [unknown]
+/// and the app falls back to the legacy published host:port URLs, which is
+/// exactly how those servers have always been reached.
+enum MgmtMode {
+  /// Dashboards consolidated behind the web front under a per-install secret
+  /// path; the reachable URL is reported (and secret). (`secret-path`)
+  secretPath,
+
+  /// Dashboards bound to loopback only; reachable from the app over the SSH
+  /// port-forward it already opens. No public URL exists. (`loopback`)
+  loopback,
+
+  /// Legacy: dashboards published on their own public host:port. (`public`)
+  publicPorts,
+
+  /// No `mgmt_mode` reported — an older server; use the legacy host:port URLs.
+  unknown;
+
+  /// Maps the `mgmt_mode` JSON string; anything unrecognised is [unknown].
+  static MgmtMode parse(String? s) => switch (s?.trim()) {
+        'secret-path' => secretPath,
+        'loopback' => loopback,
+        'public' => publicPorts,
+        _ => unknown,
+      };
+
+  /// The dashboards are reachable only through the SSH tunnel; there is no
+  /// URL to open in an external browser.
+  bool get tunnelOnly => this == loopback;
+}
+
+/// The reachable management URLs the server reports, resolved for the app.
+///
+/// The admin URL can carry a per-install secret path, so it is a credential:
+/// it is kept in memory, stored only in the app's secure store, and is
+/// deliberately left out of [toString] so it cannot reach a log, an analytics
+/// event, a crash report or an error string.
+class ManagementAccess {
+  const ManagementAccess({
+    required this.mode,
+    this.adminUrl,
+    this.grafanaUrl,
+  });
+
+  /// Nothing known yet / older server with no reported mode.
+  static const unknown = ManagementAccess(mode: MgmtMode.unknown);
+
+  final MgmtMode mode;
+
+  /// The reachable admin URL the server reports, or `null` when the mode has
+  /// no public URL (loopback) or the server did not report one.
+  final Uri? adminUrl;
+
+  /// The reachable Grafana URL the server reports; `null` as [adminUrl].
+  final Uri? grafanaUrl;
+
+  /// Whether any dashboard has a URL to open in an external browser.
+  bool get hasBrowserUrl => adminUrl != null || grafanaUrl != null;
+
+  Uri? _browser(Uri? reported, String? host, int? port) {
+    switch (mode) {
+      case MgmtMode.secretPath:
+        return reported;
+      case MgmtMode.loopback:
+        return null;
+      case MgmtMode.publicPorts:
+      case MgmtMode.unknown:
+        if (reported != null) return reported;
+        if (host != null && port != null) {
+          return Uri(scheme: 'https', host: host, port: port);
+        }
+        return null;
+    }
+  }
+
+  /// The admin URL to open in an external browser, or `null` when there is
+  /// none for this mode. In legacy/unknown mode a [host]+[port] fallback
+  /// builds the published URL when the server reported no explicit one.
+  Uri? browserAdminUrl({String? host, int? port}) =>
+      _browser(adminUrl, host, port);
+
+  /// The Grafana URL to open in an external browser; see [browserAdminUrl].
+  Uri? browserGrafanaUrl({String? host, int? port}) =>
+      _browser(grafanaUrl, host, port);
+
+  Map<String, Object?> toJson() => {
+        'mode': mode.name,
+        if (adminUrl != null) 'adminUrl': adminUrl.toString(),
+        if (grafanaUrl != null) 'grafanaUrl': grafanaUrl.toString(),
+      };
+
+  factory ManagementAccess.fromJson(Map<String, Object?> json) {
+    Uri? uri(Object? v) =>
+        v is String && v.isNotEmpty ? Uri.tryParse(v) : null;
+    return ManagementAccess(
+      mode: MgmtMode.values.firstWhere(
+        (m) => m.name == json['mode'],
+        orElse: () => MgmtMode.unknown,
+      ),
+      adminUrl: uri(json['adminUrl']),
+      grafanaUrl: uri(json['grafanaUrl']),
+    );
+  }
+
+  @override
+  String toString() => 'ManagementAccess(mode: ${mode.name}, '
+      'admin: ${adminUrl == null ? 'absent' : 'present'}, '
+      'grafana: ${grafanaUrl == null ? 'absent' : 'present'})';
 }
 
 /// What the app needs to open the admin dashboard through the SSH session.
@@ -791,6 +911,9 @@ class ServiceStatusReport {
     this.adminUrl,
     this.grafanaUrl,
     this.grafanaCdnUrl,
+    this.mgmtMode = MgmtMode.unknown,
+    this.mgmtAdminUrl,
+    this.mgmtGrafanaUrl,
     this.defaultProfiles = const [],
   });
 
@@ -799,10 +922,48 @@ class ServiceStatusReport {
 
   /// e.g. `2.2.2`.
   final String? version;
+
+  /// Legacy published admin/Grafana addresses (`admin_url`/`grafana_url`).
+  /// In a hardened server these are the loopback service addresses and are
+  /// not reachable on the public IP; prefer [management] to decide what to
+  /// open or show. `grafana_cdn` is text-only (older boxes).
   final Uri? adminUrl;
   final Uri? grafanaUrl;
   final Uri? grafanaCdnUrl;
+
+  /// `mgmt_mode` reported by the server; [MgmtMode.unknown] on older servers.
+  final MgmtMode mgmtMode;
+
+  /// `mgmt_admin_url`/`mgmt_grafana_url`: the reachable URLs in secret-path
+  /// mode (secret; `null` otherwise or on older servers).
+  final Uri? mgmtAdminUrl;
+  final Uri? mgmtGrafanaUrl;
+
   final List<String> defaultProfiles;
+
+  /// The reachable management URLs, resolved from the reported mode. In
+  /// secret-path mode the reported secret URLs are used; in public/unknown
+  /// (older servers) the legacy published URLs are used; in loopback mode
+  /// there is no public URL and the dashboards are reached over the tunnel.
+  ManagementAccess get management {
+    switch (mgmtMode) {
+      case MgmtMode.secretPath:
+        return ManagementAccess(
+          mode: mgmtMode,
+          adminUrl: mgmtAdminUrl,
+          grafanaUrl: mgmtGrafanaUrl,
+        );
+      case MgmtMode.loopback:
+        return ManagementAccess(mode: mgmtMode);
+      case MgmtMode.publicPorts:
+      case MgmtMode.unknown:
+        return ManagementAccess(
+          mode: mgmtMode,
+          adminUrl: adminUrl,
+          grafanaUrl: grafanaUrl,
+        );
+    }
+  }
 
   int get runningCount => services.where((s) => s.state.isUp).length;
 

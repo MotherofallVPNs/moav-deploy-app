@@ -101,7 +101,7 @@ class MoavProfiles {
     MoavProfile(
       name: 'admin',
       title: 'Admin dashboard',
-      description: 'Stats dashboard on port 9443',
+      description: 'Stats dashboard, reached over SSH',
       onFlags: ['ENABLE_ADMIN_UI'],
     ),
     MoavProfile(

@@ -33,6 +33,11 @@ class SecureCredStore implements DemoInstallStore {
   static String _sshKeySecret(String keyId) => 'moav.sshkey.v1.$keyId';
   static String _installKey(String serverId) => 'moav.install.v1.$serverId';
 
+  /// The server's last reported management URLs. The admin URL can carry a
+  /// per-install secret path, so it lives in the secure store alongside the
+  /// server credential, never in the (non-secret) profile list.
+  static String _mgmtKey(String serverId) => 'moav.mgmturl.v1.$serverId';
+
   /// Whether the demo server's emulated install has finished.
   static const _demoInstalledKey = 'moav.demo.installed.v1';
 
@@ -63,6 +68,21 @@ class SecureCredStore implements DemoInstallStore {
 
   Future<void> deleteSecret(String serverId) =>
       _storage.delete(key: _secretKey(serverId));
+
+  /// Remembers the server's reported management URLs (as
+  /// `ManagementAccess.toJson`) so the secret-path URL can be shown again when
+  /// the server is briefly unreachable. Secret, hence the secure store.
+  Future<void> writeMgmtUrls(String serverId, Map<String, Object?> json) =>
+      _storage.write(key: _mgmtKey(serverId), value: jsonEncode(json));
+
+  Future<Map<String, Object?>?> readMgmtUrls(String serverId) async {
+    final raw = await _storage.read(key: _mgmtKey(serverId));
+    if (raw == null || raw.isEmpty) return null;
+    return jsonDecode(raw) as Map<String, Object?>;
+  }
+
+  Future<void> deleteMgmtUrls(String serverId) =>
+      _storage.delete(key: _mgmtKey(serverId));
 
   Future<List<StoredSshKey>> loadSshKeys() async {
     final raw = await _storage.read(key: _sshKeysKey);

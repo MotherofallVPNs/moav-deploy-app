@@ -33,6 +33,7 @@ class _Controller extends StubMoavController {
   Completer<void>? serviceGate;
   AdminPanelAccess access =
       const AdminPanelAccess(port: 9443, password: _secret);
+  ManagementAccess management = ManagementAccess.unknown;
   FakeTunnel? tunnel;
 
   @override
@@ -77,6 +78,9 @@ class _Controller extends StubMoavController {
     log.add('admin access');
     return access;
   }
+
+  @override
+  Future<ManagementAccess> managementAccess() async => management;
 
   @override
   Future<ServerTunnel> openTunnel(int remotePort) async {
@@ -427,6 +431,38 @@ void main() {
           findsOneWidget);
       expect(controller.log, ['admin access']);
       expect(controller.tunnel, isNull);
+    });
+
+    testWidgets('secret-path: still tunnels, offers the reported browser URL',
+        (tester) async {
+      final store = MemoryCredStore()..profiles = [demoKeyProfile];
+      final controller = _Controller()
+        ..management = ManagementAccess(
+          mode: MgmtMode.secretPath,
+          adminUrl: Uri.parse('https://demo.example.org:2053/slug123/admin/'),
+        );
+      await tester.pumpWidget(_app(store, controller));
+      await tester.pumpAndSettle();
+      await _openAdminTile(tester);
+      // The in-app webview reaches the panel through the tunnel at the
+      // loopback port in every mode.
+      expect(controller.log, ['admin access', 'tunnel 9443']);
+      expect(find.byTooltip('Open in browser'), findsOneWidget);
+      // The reported secret URL is kept in the secure store.
+      expect(store.mgmtUrls['s1']!['mode'], 'secretPath');
+    });
+
+    testWidgets('loopback: tunnels in-app with no external browser button',
+        (tester) async {
+      final store = MemoryCredStore()..profiles = [demoKeyProfile];
+      final controller = _Controller()
+        ..management = const ManagementAccess(mode: MgmtMode.loopback);
+      await tester.pumpWidget(_app(store, controller));
+      await tester.pumpAndSettle();
+      await _openAdminTile(tester);
+      expect(controller.log, ['admin access', 'tunnel 9443']);
+      expect(find.byTooltip('Open in browser'), findsNothing);
+      expect(store.mgmtUrls, isEmpty);
     });
   });
 }
